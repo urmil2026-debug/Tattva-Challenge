@@ -1,0 +1,109 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tattva Challenge</title>
+<style>:root{color-scheme:light dark}body{font:18px/1.4 system-ui;max-width:34rem;margin:auto;padding:1rem}button,input{font:inherit;padding:.8rem;margin:.3rem 0;width:100%;box-sizing:border-box}.sel{outline:4px solid #e08a00}table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #8886;padding:.3rem}</style>
+<div id="app">Connecting… If this stays, check your internet and the Firebase settings.</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+// PASTE your Firebase web config here
+const CFG={
+  apiKey:"AIzaSyBFzKOYRjCFi42nWXG3lorjX9-SgK6kHEY",
+  authDomain:"tattva-challenge.firebaseapp.com",
+  databaseURL:"https://tattva-challenge-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId:"tattva-challenge",
+  storageBucket:"tattva-challenge.firebasestorage.app",
+  messagingSenderId:"174875611905",
+  appId:"1:174875611905:web:8642f49aa32d0ad3290100"
+};
+firebase.initializeApp(CFG);
+const db=firebase.database(),TS=firebase.database.ServerValue.TIMESTAMP,app=document.getElementById('app');
+const NAMES=['','Knowledge Sprint','Jain Detective','Tattva Face-Off','Ultimate Test'],DUR=[0,30,60,60,60],MIX=[[8,4,0],[5,5,0],[3,6,1],[0,4,2]],TOPIC=',Gati,Jati,Kaya,Indriya,Paryapti,Pran,Sharir,Yoga,Upayoga,Karma'.split(',');
+let uid,off=0,code,S={},H=null,isHost=false;
+const now=()=>Date.now()+off,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),shuf=a=>a.map(v=>[Math.random(),v]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
+const ref=p=>db.ref('rooms/'+code+(p?'/'+p:''));
+const btn=(label,act,cls='')=>`<button class="${cls}" data-a="${esc(act)}">${esc(label)}</button>`;
+db.ref('.info/serverTimeOffset').on('value',s=>off=s.val()||0);
+firebase.auth().signInAnonymously().catch(e=>app.textContent='Could not connect: '+e.message);
+firebase.auth().onAuthStateChanged(u=>{if(!u||uid)return;uid=u.uid;
+ const h=JSON.parse(localStorage.tcHost||'null'),p=localStorage.tcRoom;
+ if(h){H=h;code=h.code;isHost=true;listen()}else if(p){code=p;listen()}else home()});
+function home(){app.innerHTML=`<h2>Tattva Challenge</h2><input id="c" placeholder="Room code" inputmode="numeric"><input id="n" placeholder="Your name" maxlength="20">${btn('Join game','join')}<hr>${btn('I am the host','host')}`}
+function listen(){ref().on('value',s=>{S=s.val()||{};if(!S.created){leave();return}render()})}
+function leave(){localStorage.removeItem('tcHost');localStorage.removeItem('tcRoom');location.reload()}
+const save=()=>localStorage.tcHost=JSON.stringify(H);
+const players=()=>Object.entries(S.players||{});
+function board(){const P=players(),t=k=>P.filter(p=>p[1].team==k).reduce((a,p)=>a+(p[1].s||0),S.teams?.[k]||0);
+ return `<h3>Teams</h3><table><tr><td>Team A</td><td>${t('A')}</td></tr><tr><td>Team B</td><td>${t('B')}</td></tr></table><h3>Players</h3><table>${P.sort((a,b)=>(b[1].s||0)-(a[1].s||0)).map(([,p])=>`<tr><td>${esc(p.name)} (${p.team})</td><td>${p.s||0}</td></tr>`).join('')}</table>`}
+function render(){const q=S.q,me=S.players?.[uid];let h=`<p>Room ${code}${me?` · ${esc(me.name)}, Team ${me.team}`:''}</p>`;
+ if(!q){h+=players().map(([id,p])=>isHost?btn(`${p.name}: Team ${p.team} (tap to switch)`,'team:'+id):`<p>${esc(p.name)}: Team ${p.team}</p>`).join('');
+  h+=isHost?`<p>Load the question bank (.csv)</p><input type="file" id="f" accept=".csv">${H.deck?btn('Start game ('+H.deck.length+' questions)','next'):''}`:'<p>Waiting for the host to start.</p>'}
+ else if(q.phase=='end')h+='<h2>Final results</h2>'+board();
+ else{const A=S.ans?.[q.n]||{},bold=S.bold?.[q.n]?.[uid],cap=me&&q.captains?.[me.team];
+  h+=`<h3>${NAMES[q.r]} ${q.i}/${q.of}</h3><h2 id="t"></h2>`;
+  if(q.phase=='wager'){h+=`<p>Topic: ${esc(q.topic)}<br>Level: ${esc(q.level)}</p>`;if(!isHost)h+=btn('Play safe (20 or 0)','bold:0',bold?'':'sel')+btn('Go bold (30, or lose 5)','bold:1',bold?'sel':'')}
+  else{h+=`<p><b>${esc(q.text)}</b></p>`;
+   if(q.r==3&&me&&q.phase=='ask')h+=`<p>${cap==uid?'You are captain. With no majority, your mark decides.':'Mark your choice. Two matching marks win.'}</p>`;
+   q.opts.forEach((o,k)=>{let tag='';
+    if(q.r==3&&me){const m=players().filter(([id,p])=>p.team==me.team&&A[id]?.c==k).map(([,p])=>p.name);if(m.length)tag=' ['+m.join(', ')+']'}
+    if(q.phase=='reveal'&&q.correct==k)tag+=' ✔ correct';
+    h+=btn(o+tag,isHost||q.phase!='ask'?'':'ans:'+k,A[uid]?.c==k?'sel':'')});
+   if(q.phase=='reveal')h+=`<p>${esc(q.exp)}</p><p><small>${esc(q.id)} · ${esc(q.src)}</small></p>${q.teamNote?`<p>${esc(q.teamNote)}</p>`:''}${q.best?`<p><b>Best of the round: ${esc(q.best)}</b></p>`:''}${board()}`}
+  if(isHost)h+=q.phase=='reveal'?btn(q.voided?'Question voided':'Void this question',q.voided?'':'void')+btn('Next','next'):btn(q.phase=='wager'?'Show question now':'Reveal now','close')+`<p>Answered: ${Object.keys((q.phase=='wager'?{}:A)).length}/${players().length}</p>`}
+ if(isHost||!q||q.phase=='end')h+=btn(isHost?'End room':'Leave','quit');
+ app.innerHTML=h;tick()}
+function tick(){const q=S.q,el=document.getElementById('t');if(!q||!el)return;
+ const left=Math.ceil((q.start+q.dur*1000-now())/1000);el.textContent=q.phase=='reveal'?'':Math.max(0,left)+' s';
+ if(isHost&&q.phase!='reveal'&&(left<=0||(q.phase=='ask'&&q.r!=3&&players().length&&players().every(([id])=>S.ans?.[q.n]?.[id]))))close()}
+setInterval(tick,500);
+function build(rows){const all=rows.filter(r=>r.ID&&r.Question);
+ for(let t=0;t<300;t++){const used=new Set(),deck=[];let ok=true;
+  MIX.forEach((mix,x)=>{const picked=[];['Basic','Intermediate','Advanced'].forEach((lv,l)=>{let need=mix[l];
+    for(const r of shuf(all.filter(r=>r.Round[0]==x+1&&r.Level==lv))){const g=r['Related group'];if(!need)break;if(g&&used.has(g))continue;used.add(g);picked.push(r);need--}
+    if(need)ok=false});
+   shuf(picked).forEach((r,i)=>deck.push({r:x+1,i:i+1,of:picked.length,id:r.ID,text:r.Question,right:r['Correct answer'],wrong:[r['Wrong 1'],r['Wrong 2'],r['Wrong 3']],exp:r.Explanation,src:r.Source,level:r.Level,topic:TOPIC[(r.ID.match(/^B(\d+)/)||[])[1]]||'Class notes'}))});
+  if(ok)return deck}
+ alert('Could not draw the full mix. Check the Round, Level and Related group columns.')}
+function show(n){const d=H.deck[n],opts=shuf([d.right,...d.wrong]);H.n=n;H.correct=opts.indexOf(d.right);H.delta=null;
+ if(d.i==1)H.round={};
+ const q={n,r:d.r,i:d.i,of:d.of,id:d.id,text:d.text,opts,topic:d.topic,level:d.level,phase:d.r==4?'wager':'ask',dur:d.r==4?15:DUR[d.r],start:TS};
+ if(d.r==3){q.captains={};for(const k of ['A','B']){const m=players().filter(p=>p[1].team==k).map(p=>p[0]).sort();if(m.length)q.captains[k]=m[(d.i-1)%m.length]}}
+ save();ref('q').set(q)}
+let closing=false;
+async function close(){if(closing)return;closing=true;const q=S.q;
+ if(q.phase=='wager'){await ref('q').update({phase:'ask',dur:60,start:TS});closing=false;return}
+ const d=H.deck[H.n],c=H.correct,A=(await ref('ans/'+q.n).get()).val()||{},B=(await ref('bold/'+q.n).get()).val()||{},D={p:{},t:{}},up={};let note='';
+ const inTime=a=>a&&a.at<=q.start+q.dur*1000+1500;
+ if(q.r==3){for(const k of ['A','B']){const m=players().filter(p=>p[1].team==k),count={};m.forEach(([id])=>{if(inTime(A[id]))count[A[id].c]=(count[A[id].c]||0)+1});
+   const maj=Object.keys(count).find(x=>count[x]>1),cap=A[q.captains?.[k]],pick=maj!=null?+maj:inTime(cap)?cap.c:null;
+   D.t[k]=pick===c?60:0;up['teams/'+k]=(S.teams?.[k]||0)+D.t[k];H.round[k]=(H.round[k]||0)+D.t[k];note+=`Team ${k}: ${pick===c?'+60':'0'}. `}}
+ else for(const [id,p] of players()){const a=A[id],right=inTime(a)&&a.c==c;let v=0;
+   if(q.r==1&&right)v=a.at-q.start<=15000?12:10;
+   if(q.r==2&&right)v=20;
+   if(q.r==4)v=right?(B[id]?30:20):(B[id]?-5:0);
+   v=Math.max(v,-(p.s||0));D.p[id]=v;up['players/'+id+'/s']=(p.s||0)+v;H.round[id]=(H.round[id]||0)+v}
+ let best='';if(d.i==d.of){const top=Math.max(...Object.values(H.round));best=Object.keys(H.round).filter(k=>H.round[k]==top).map(k=>S.players[k]?.name||'Team '+k).join(', ')}
+ H.delta=D;save();Object.assign(up,{'q/phase':'reveal','q/correct':c,'q/exp':d.exp,'q/src':d.src,'q/teamNote':note,'q/best':best});
+ await ref().update(up);closing=false}
+function voidQ(){const D=H.delta;if(!D)return;const up={'q/voided':true,'q/best':''};
+ for(const id in D.p){up['players/'+id+'/s']=(S.players[id].s||0)-D.p[id];H.round[id]-=D.p[id]}
+ for(const k in D.t){up['teams/'+k]=(S.teams?.[k]||0)-D.t[k];H.round[k]-=D.t[k]}
+ H.delta=null;save();ref().update(up)}
+app.onchange=e=>{if(e.target.id=='f')Papa.parse(e.target.files[0],{header:true,skipEmptyLines:true,complete:r=>{const d=build(r.data);if(d){H.deck=d;save();render()}}})};
+app.onclick=async e=>{const act=e.target.dataset.a;if(!act)return;const [a,v]=act.split(':'),q=S.q;
+ try{
+ if(a=='host'){code=String(1000+Math.floor(Math.random()*9000));isHost=true;H={code};await ref().set({created:TS});save();listen()}
+ if(a=='join'){code=document.getElementById('c').value.trim();const name=document.getElementById('n').value.trim();
+  if(!/^\d{4}$/.test(code)||!name)return alert('Enter the 4-digit code and your name.');
+  S=(await ref().get()).val();if(!S)return alert('No room with that code.');
+  if(!S.players?.[uid]){const P=players();if(P.length>=6)return alert('This room is full.');await ref('players/'+uid).set({name,team:P.filter(p=>p[1].team=='A').length<3?'A':'B',s:0})}
+  localStorage.tcRoom=code;listen()}
+ if(a=='team')ref('players/'+v+'/team').set(S.players[v].team=='A'?'B':'A');
+ if(a=='bold')ref(`bold/${q.n}/${uid}`).set(v=='1');
+ if(a=='ans'&&(q.r==3||!S.ans?.[q.n]?.[uid]))ref(`ans/${q.n}/${uid}`).set({c:+v,at:TS});
+ if(a=='close')close();
+ if(a=='void')voidQ();
+ if(a=='next'){const n=q?H.n+1:0;n<H.deck.length?show(n):ref('q/phase').set('end')}
+ if(a=='quit'&&confirm(isHost?'End the room for everyone?':'Leave?')){if(isHost)await ref().remove();leave()}
+ }catch(err){alert('Connection problem: '+err.message)}};
+</script>
